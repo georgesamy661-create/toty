@@ -1,0 +1,255 @@
+
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+import pygame
+
+WIDTH, HEIGHT = 1080, 1920
+BACKGROUND = (4, 2, 3)
+SEED = 11
+VIEW_WIDTH = 1.0
+
+# x, y, z, axis, size, rotation, tilt, leaf light, stamen light, anther color, stamen axis
+LILIES = (
+    (0.53, 0.59, 0.00, (0.03, 0.62, 0.78), 0.52, 8.0, -0.373, 0.9943, 1.0465, 0, (0.03, 0.74, 0.67)),
+    (0.29, 1.13, 0.06, (-0.50, 0.42, 0.75), 0.49, 22.0, -1.732, 0.9218, 0.9738, 1, (-0.40, 0.55, 0.73)),
+)
+
+PETAL_WIDTH, SEPAL_WIDTH = 0.31, 0.23
+PETAL_STEPS = (132, 40)
+PETAL_PROFILE = ((24.0, 42.87, 61.74, 80.69, 101.64, 126.47), (27.85, 48.65, 67.52, 88.39, 111.26, 136.1))
+PETAL_SPREAD, STAMEN_SCALE = 0.983, 0.9756
+PETAL_CUP, PETAL_RUFFLE = 0.17, 0.05
+FILAMENT_REACH, FILAMENT_SPREAD, PISTIL_REACH = 0.70, 0.24, 0.84
+ANTHER_LENGTH, ANTHER_RADIUS = 0.13, 0.016
+ANTHER_BLEND = 0.9
+ANTHER_LIFT = 0.6
+
+BUD_BASE, BUD_AXIS = (0.69, 1.31, 0.03), (0.36, 0.90, 0.25)
+BUD_LENGTH, BUD_RADIUS, BUD_TWIST = 0.56, 0.098, 50.0
+BUD_NOD, BUD_GLOW = -1.903, 0.9239
+
+STEMS = (
+    (((0.54, 0.66), (0.56, 0.98), (0.60, 1.38), (0.61, 1.84)), 0.010),
+    (((0.33, 1.17), (0.44, 1.36), (0.56, 1.58), (0.59, 1.84)), 0.009),
+    (((0.69, 1.31), (0.68, 1.47), (0.65, 1.64), (0.62, 1.84)), 0.008),
+)
+STEM_DEPTH = -0.04
+
+LEAVES = (
+    (((0.55, 0.84), (0.68, 0.76), (0.82, 0.71), (0.95, 0.62)), 0.034, 60.0, -0.02),
+    (((0.58, 1.34), (0.72, 1.24), (0.85, 1.16), (0.97, 1.03)), 0.030, -50.0, 0.02),
+    (((0.56, 1.50), (0.43, 1.43), (0.30, 1.37), (0.17, 1.24)), 0.030, 40.0, 0.03),
+    (((0.60, 1.64), (0.68, 1.50), (0.78, 1.42), (0.90, 1.36)), 0.024, -30.0, 0.04),
+)
+
+LEAF_FOLD = 0.25
+FIBERS = 120
+FIBER_ROOT = (0.60, 1.84)
+FIBER_TARGETS = (
+    (0.53, 0.64), (0.33, 1.17), (0.69, 1.31), (0.93, 0.63),
+    (0.96, 1.04), (0.12, 1.30), (0.10, 0.92), (0.88, 0.90),
+    (0.42, 0.82), (0.82, 1.38), (0.58, 0.75), (0.45, 1.05),
+    (0.25, 1.42), (0.75, 1.02)
+)
+FIBER_WIDTH = 0.0045
+
+SWAY, ROLL = 4.949, 0.6046
+CAUSTIC, CAUSTIC_SHARPNESS = 1.3, 10
+CAUSTIC_ANGLE = 1.7136
+SPARKLES = 300
+GLITTER = 140
+GLITTER_SPREAD = 0.22
+SPARK_ARM = 0.7
+DETAIL_CELL = 3.5e-5
+
+SMOKE_LIGHT = 430.0
+SMOKE_LINES = (4, 12)
+SMOKE_SHARPNESS = 10
+SMOKE_ANGLE = 1.7136
+SMOKE_VEIL, SMOKE_EDGE, SMOKE_WISP, SMOKE_HAZE = 0.45, 0.9, 0.8, 0.03
+SMOKE_COVER = (0.18, 0.58)
+SMOKE_REACH, SMOKE_AURA, SMOKE_TOP = 0.13, 1.8, 0.40
+
+CHAR_SIZE = 8
+MIN_CHAR_SIZE = 7
+LINE_HEIGHT = 0.95
+BOLD = True
+CELL_FILL = 0.45
+SMOOTHING = 0.6
+BRIGHTNESS = 1.1
+CHAR_GAIN = 1.0
+EXPOSURE = 1.0
+WHITE_POINT = (520.0, 1800.0)
+NEON_SHARE = 0.45
+GLOW_RADII = (2, 7, 22)
+GLOW_GAINS = (0.40, 0.36, 0.24)
+
+PETAL_PINK, PETAL_DEEP = (242, 98, 162), (208, 46, 124)
+PETAL_RIM, PETAL_MIDRIB, PETAL_THROAT = (255, 228, 242), (255, 196, 218), (255, 232, 224)
+PETAL_LIGHT, RIM_LIGHT, MIDRIB_LIGHT, THROAT_LIGHT = 0.53, 1.0, 0.5, 0.30
+VEINS, VEIN_LIGHT = 7, 0.45
+BUD_PINK, BUD_DEEP, BUD_LIGHT, SEAM_LIGHT = (238, 120, 164), (214, 74, 136), 0.65, 1.4
+STEM_COLOR, STEM_LIGHT = (186, 228, 160), 0.45
+LEAF_COLOR, LEAF_RIM, LEAF_LIGHT = (160, 214, 146), (236, 255, 224), 0.60
+FIBER_COLORS = ((214, 240, 180), (255, 238, 204), (255, 214, 168), (255, 192, 212))
+FIBER_CHANCE = (0.35, 0.30, 0.20, 0.15)
+FIBER_LIGHT = 1.1
+FILAMENT_COLOR, PISTIL_COLOR, FILAMENT_LIGHT = (255, 230, 222), (252, 238, 220), 2.4
+STIGMA_COLOR = (246, 214, 206)
+ANTHER_COLORS = (((104, 20, 50), (178, 52, 88)), ((150, 78, 34), (232, 150, 72)))
+SMOKE_COPPER, SMOKE_ROSE, SMOKE_CREST = (218, 110, 132), (240, 136, 182), (255, 214, 232)
+SPARK_COLOR = (255, 250, 255)
+NEON_GLOW = (255, 105, 170)
+KIND_GLOW = (0.22, 0.65, 0.50, 0.55, 0.45, 0.20, 2.2, 0.5)
+
+USERNAME = "diamondart.dev"
+HUD_SIZE = 25
+HUD_MARGIN = 56
+HUD_COLOR = (190, 190, 190)
+HUD_DIM = (130, 130, 130)
+FONT_NAMES = "consolas,jetbrainsmono,couriernew,dejavusansmono,menlo,monospace"
+
+SMOKE_M, PETAL_M, GREEN_M, FILAMENT_M, ANTHER_M, STIGMA_M, SPARK_M, PISTIL_M = range(8)
+RAMPS = (" .,:;~", ".,:;+*#", ".,:;+*", ".:+*", ".:;+*", ".:+*", ".+*", "=+*")
+LUMA = np.array([0.30, 0.59, 0.11], np.float32)
+TAU = math.tau
+HALF = HEIGHT / WIDTH / 2
+LIGHT_DIR = np.array([-0.30, 0.60, 0.74], np.float32) / np.linalg.norm([-0.30, 0.60, 0.74])
+
+
+def rgb(color) -> np.ndarray:
+    return np.array(color, dtype=np.float32)
+
+
+def normalize(v: np.ndarray) -> np.ndarray:
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+
+
+def smoothstep(lo, hi, x):
+    x = np.clip((x - lo) / (hi - lo), 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def spike(x, power: int):
+    result = None
+    while power:
+        if power & 1:
+            result = x if result is None else result * x
+        power >>= 1
+        if power:
+            x = x * x
+    return result
+
+
+def mix(a, b, t):
+    return a + (b - a) * np.asarray(t)[..., None]
+
+
+def world(x: float, y: float, z: float = 0.0) -> np.ndarray:
+    return np.array([x - 0.5, HALF - y, z], np.float32)
+
+
+def rotation(axis, angle: float) -> np.ndarray:
+    x, y, z = normalize(np.asarray(axis, np.float64))
+    c, s, k = math.cos(angle), math.sin(angle), 1 - math.cos(angle)
+    return np.array([
+        [c + x * x * k, x * y * k - z * s, x * z * k + y * s],
+        [y * x * k + z * s, c + y * y * k, y * z * k - x * s],
+        [z * x * k - y * s, z * y * k + x * s, c + z * z * k]
+    ], np.float32)
+
+
+def flower_frame(axis, spin: float) -> np.ndarray:
+    axis = normalize(np.asarray(axis, np.float32))
+    side = normalize(np.cross(axis, (0.0, 0.0, 1.0)))
+    front = np.cross(side, axis)
+    c, s = math.cos(spin), math.sin(spin)
+    return np.stack([c * side + s * front, axis, c * front - s * side]).astype(np.float32)
+
+
+def value_noise(x, y, seed: int):
+    xi, yi = np.floor(x), np.floor(y)
+    fx, fy = smoothstep(0.0, 1.0, x - xi), smoothstep(0.0, 1.0, y - yi)
+
+    def corner(i, j):
+        h = np.sin((xi + i) * 127.1 + (yi + j) * 311.7 + seed * 74.7) * 43758.5453
+        return h - np.floor(h)
+
+    top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * fx
+    bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * fx
+    return top + (bottom - top) * fy
+
+
+def fbm(x, y, octaves: int, seed: int):
+    total, amp, norm = 0.0, 0.5, 0.0
+    for k in range(octaves):
+        total = total + amp * value_noise(x, y, seed + k)
+        norm += amp
+        x, y, amp = x * 2.03 + 1.7, y * 2.03 + 9.2, amp * 0.5
+    return total / norm
+
+
+def bezier(points, n: int) -> np.ndarray:
+    p = np.asarray(points, np.float32)
+    t = np.linspace(0, 1, n, dtype=np.float32)[:, None]
+    return (1 - t) ** 3 * p[0] + 3 * (1 - t) ** 2 * t * p[1] + 3 * (1 - t) * t ** 2 * p[2] + t ** 3 * p[3]
+
+
+def sheet_area(grid: np.ndarray) -> np.ndarray:
+    du, dv = np.gradient(grid, axis=0), np.gradient(grid, axis=1)
+    return np.linalg.norm(np.cross(du, dv), axis=-1)
+
+
+def tube(path: np.ndarray, radius, around: int):
+    tangent = normalize(np.gradient(path, axis=0))
+    ref = np.where(np.abs(tangent[:, 2:3]) > 0.9, [[1.0, 0.0, 0.0]], [[0.0, 0.0, 1.0]]).astype(np.float32)
+    side = normalize(np.cross(tangent, ref))
+    up = np.cross(tangent, side)
+    angle = np.linspace(0, TAU, around, endpoint=False, dtype=np.float32)
+    ring = np.cos(angle)[None, :, None] * side[:, None] + np.sin(angle)[None, :, None] * up[:, None]
+    radius = np.broadcast_to(np.asarray(radius, np.float32), (len(path),))
+    pos = path[:, None] + radius[:, None, None] * ring
+    seg = np.linalg.norm(np.gradient(path, axis=0), axis=1)
+    area = np.broadcast_to((seg * radius * TAU / around)[:, None], ring.shape[:2])
+    return pos.reshape(-1, 3), ring.reshape(-1, 3), area.ravel()
+
+
+def box_blur(light: np.ndarray, radius: int, axis: int) -> np.ndarray:
+    light = np.moveaxis(light, axis, 0)
+    edge = np.zeros((radius + 1,) + light.shape[1:], light.dtype)
+    total = np.cumsum(np.concatenate([edge, light, edge[:radius]]), axis=0)
+    return np.moveaxis((total[2 * radius + 1:] - total[:-2 * radius - 1]) / (2 * radius + 1), 0, axis)
+
+
+def soft_glow(light: np.ndarray, radius: int) -> np.ndarray:
+    for axis in (0, 1, 0, 1):
+        light = box_blur(light, radius, axis)
+    return light
+
+
+def tone(light: np.ndarray) -> np.ndarray:
+    luma = light @ LUMA
+    shown = 255.0 * (1.0 - np.exp(-luma * (EXPOSURE / 255.0)))
+    color = light * (shown / np.maximum(luma, 1e-3))[:, None]
+    color = mix(color, np.repeat(shown[:, None], 3, 1), 0.85 * smoothstep(*WHITE_POINT, luma))
+    return np.clip(color, 0, 255)
+
+
+def petal_color(s, v):
+    a = np.abs(v)
+    deep = np.exp(-((a - 0.45) / 0.26) ** 2) * smoothstep(0.12, 0.45, s) * smoothstep(1.0, 0.65, s)
+    color = mix(rgb(PETAL_PINK), rgb(PETAL_DEEP), 0.75 * deep)
+    midrib = np.exp(-(v / 0.07) ** 2) * smoothstep(0.95, 0.30, s)
+    throat = smoothstep(0.30, 0.04, s)
+    rim = np.maximum(smoothstep(0.93, 1.0, a), smoothstep(0.96, 1.0, s))
+    vein = spike(0.5 + 0.5 * np.cos(math.pi * VEINS * v + 2.5 * s * np.sign(v)), 12) * smoothstep(0.08, 0.30, s) * smoothstep(0.98, 0.70, s)
+    color = mix(color, rgb(PETAL_MIDRIB), np.maximum(0.6 * midrib, 0.7 * vein))
+    color = mix(color, rgb(PETAL_THROAT), throat)
+    color = mix(color, rgb(PETAL_RIM), rim)
+    light = PETAL_LIGHT * (0.75 + 0.5 * smoothstep(0.2, 0.9, a)) + RIM_LIGHT * rim + MIDRIB_LIGHT * midrib + THROAT_LIGHT * throat + VEIN_LIGHT * vein
+    return color * light[..., None]
